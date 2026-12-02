@@ -442,6 +442,11 @@ exports.getOrder = async (req, res) => {
     const page = req.body.page
     const tab = req.body.tab
 
+    // An unknown page/tab used to fall through every branch and never send a
+    // response, leaving the request hanging until the client gave up.
+    const badRequest = () =>
+      res.status(400).json({ message: `Unknown page/tab: ${page}/${tab}` })
+
     if (page == 'receipt') {
       if (tab == 'wait-tab') {
         receiptWaitTab(res, channel, req.body).then(orders => {
@@ -457,6 +462,8 @@ exports.getOrder = async (req, res) => {
         CancelledTab(res, channel, req.body).then(orders => {
           res.json(orders)
         })
+      } else {
+        badRequest()
       }
     } else if (page == 'preparem3') {
       if (tab == 'wait-tab') {
@@ -467,6 +474,8 @@ exports.getOrder = async (req, res) => {
         M3SuccessTab(res, channel, req.body).then(orders => {
           res.json(orders)
         })
+      } else {
+        badRequest()
       }
     } else if (page == 'reprint') {
       InvReprint(res, channel, {
@@ -475,9 +484,12 @@ exports.getOrder = async (req, res) => {
       }).then(orders => {
         res.json(orders)
       })
+    } else {
+      badRequest()
     }
   } catch (error) {
     console.log(error)
+    if (!res.headersSent) res.status(500).json({ message: 'internal server error' })
   }
 }
 
