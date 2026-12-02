@@ -263,7 +263,7 @@ exports.updateStatusM3Success2 = async (req, res) => {
 
     // 1. ดึง order ใน Mongo ที่ยังไม่ success
     const pendingOrders = await Order.find(
-      { statusM3: { $ne: 'success' }, cono: { $nin: ['', null] } },
+      { statusM3: { $ne: 'success' } },
       { cono: 1 }
     ).lean()
 
@@ -286,18 +286,13 @@ exports.updateStatusM3Success2 = async (req, res) => {
     }
 
     // 2. เช็คว่ามีใน OOHEAD หรือไม่
-    // แบ่งเป็นก้อนละ 1000 เพราะ MSSQL รับ parameter ได้ไม่เกิน 2100 ตัวต่อ query
-    const ooheadList = []
-    for (let i = 0; i < orderNos.length; i += 1000) {
-      const rows = await OOHEAD.findAll({
-        attributes: ['OAORNO'],
-        where: {
-          OAORNO: orderNos.slice(i, i + 1000)
-        },
-        raw: true
-      })
-      ooheadList.push(...rows)
-    }
+    const ooheadList = await OOHEAD.findAll({
+      attributes: ['OAORNO'],
+      where: {
+        OAORNO: orderNos
+      },
+      raw: true
+    })
 
     if (!ooheadList.length) {
       return res.json({

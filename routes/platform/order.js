@@ -22,8 +22,7 @@ const {
 const {
   searchOrder,
   updateOrderShipping,
-  getOrderByNumber,
-  getOrderDetail
+  getOrderByNumber
 } = require('../../controllers/onlineOrder.controller')
 
 const upload = require('../../middleware/uploadExcel')
@@ -48,7 +47,6 @@ router.post('/export-sap', exportSapSalesOrder)
 // Online Portal - Search and Update Orders
 router.post('/search', searchOrder)
 router.put('/update/:orderNumber', updateOrderShipping)
-router.get('/detail/:orderNumber', getOrderDetail)
 router.get('/:orderNumber', getOrderByNumber)
 
 router.post(
