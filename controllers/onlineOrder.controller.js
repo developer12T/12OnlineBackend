@@ -221,3 +221,34 @@ exports.getOrderByNumber = async (req, res) => {
     })
   }
 }
+
+/**
+ * Full order detail for the reprint page's detail popup
+ * (prices, every discount, shipping, VAT, print/ERP status, item lines).
+ * GET /online/api/order/detail/:orderNumber
+ */
+exports.getOrderDetail = async (req, res) => {
+  try {
+    const channel = req.headers['x-channel']
+    const { orderNumber } = req.params
+
+    if (!channel) {
+      return res.status(400).json({ status: 400, message: 'x-channel header is required' })
+    }
+
+    const { Order } = getModelsByChannel(channel, res, orderModel)
+    const order = await Order.findOne(
+      { number: String(orderNumber) },
+      { _id: 0, __v: 0, 'listProduct._id': 0 }
+    ).lean()
+
+    if (!order) {
+      return res.status(404).json({ status: 404, message: 'Order not found' })
+    }
+
+    return res.status(200).json({ status: 200, data: order })
+  } catch (error) {
+    console.error('Error fetching order detail:', error)
+    res.status(500).json({ status: 500, message: 'Error fetching order detail', error: error.message })
+  }
+}

@@ -15,6 +15,12 @@ router.post(
   printController.printReceiptOriginalAndCopy
 )
 
+// พิมพ์ต้นฉบับซ้ำจากหน้า reprint: ไม่ออกเลข invno ใหม่ (ใช้เลขเดิมของออเดอร์)
+router.post(
+  '/original-reprint',
+  printController.printReceiptOriginalNotUpdate
+)
+
 router.post(
   '/copy',
   // auth, // ถ้าต้อง auth
