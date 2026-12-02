@@ -543,14 +543,33 @@ exports.getDashboardData = async (req, res) => {
     const { Customer } = getModelsByChannel(channel, res, customerModel)
     const { Product } = getModelsByChannel(channel, res, productModel)
 
-    const orders = await Order.find()
-    const grouped = orders.reduce((acc, order) => {
-      // parse string format dd/MM/yyyy
-      const [year, month, day] = order.updatedatetime.split(' ')[0].split('-')
-      const yearInt = parseInt(year, 10)
-
-      if (!acc[yearInt]) {
-        acc[yearInt] = {
+    // Count per year/channel in MongoDB instead of loading every order (with
+    // all its items) into memory, which took ~25s.
+    const yearChannel = await Order.aggregate([
+      { $match: { updatedatetime: { $type: 'string' } } },
+      {
+        $group: {
+          _id: {
+            year: { $substrCP: ['$updatedatetime', 0, 4] },
+            channel: '$saleschannel'
+          },
+          count: { $sum: 1 }
+        }
+      }
+    ])
+    const channelKey = {
+      Makro: 'countMakro',
+      Shopee: 'countShopee',
+      Lazada: 'countLazada',
+      Amaze: 'countAmaze',
+      TIKTOK: 'countTiktok'
+    }
+    const grouped = {}
+    for (const row of yearChannel) {
+      const yearInt = parseInt(row._id.year, 10)
+      if (Number.isNaN(yearInt)) continue
+      if (!grouped[yearInt]) {
+        grouped[yearInt] = {
           yearOrder: yearInt,
           countMakro: 0,
           countShopee: 0,
@@ -559,15 +578,9 @@ exports.getDashboardData = async (req, res) => {
           countTiktok: 0
         }
       }
-
-      if (order.saleschannel === 'Makro') acc[yearInt].countMakro++
-      if (order.saleschannel === 'Shopee') acc[yearInt].countShopee++
-      if (order.saleschannel === 'Lazada') acc[yearInt].countLazada++
-      if (order.saleschannel === 'Amaze') acc[yearInt].countAmaze++
-      if (order.saleschannel === 'TIKTOK') acc[yearInt].countTiktok++
-
-      return acc
-    }, {})
+      const key = channelKey[row._id.channel]
+      if (key) grouped[yearInt][key] += row.count
+    }
     const result = Object.values(grouped).sort(
       (a, b) => a.yearOrder - b.yearOrder
     )
@@ -593,49 +606,51 @@ exports.getDashboardData = async (req, res) => {
     const StockZort = await Product.find()
 
     const StockZortout = await Product.countDocuments({ stock: 0 })
-    let StockM3 = await axios.post(
-      `${process.env.M3API_URL}/online/api/M3API/StockManage/Stock/getStockCount`
-    )
-    let countStockM3 = StockM3.data[0].stockerp
 
-    let inv = await axios.post(
-      `${process.env.M3API_URL}/online/api/M3API/OrderManage/Order/getInvNumber`,
-      { ordertype: '071' },
-      {}
-    )
-    let invM3 = inv.data[0].customerordno
+    // M3API calls: when M3API_URL is not set (or M3API is down) skip that
+    // value instead of failing the whole dashboard with "Invalid URL".
+    const callM3 = async (name, path, body) => {
+      if (!process.env.M3API_URL) return null
+      try {
+        const r = await axios.post(`${process.env.M3API_URL}${path}`, body, {
+          timeout: 10000
+        })
+        return r.data?.[0] ?? null
+      } catch (err) {
+        console.error(`[getDashboardData] ${name} failed:`, err.message)
+        return null
+      }
+    }
 
-    let cono = await axios.post(
-      `${process.env.M3API_URL}/online/api/M3API/OrderManage/Order/getNumberSeries`,
-      {
-        series: 'ง',
-        seriestype: '01',
-        companycode: 410,
-        seriesname: '0'
-      },
-      {}
-    )
-    let conoM3 = cono.data[0].lastno
-
-    let OSPE = await axios.post(
-      `${process.env.M3API_URL}/online/api/M3API/OrderManage/order/getCustomerInv`,
-      {
+    const [stockM3, inv, cono, OSPE, OLAZ] = await Promise.all([
+      callM3('getStockCount', '/online/api/M3API/StockManage/Stock/getStockCount'),
+      callM3('getInvNumber', '/online/api/M3API/OrderManage/Order/getInvNumber', {
+        ordertype: '071'
+      }),
+      callM3(
+        'getNumberSeries',
+        '/online/api/M3API/OrderManage/Order/getNumberSeries',
+        {
+          series: 'ง',
+          seriestype: '01',
+          companycode: 410,
+          seriesname: '0'
+        }
+      ),
+      callM3('getCustomerInv OSPE', '/online/api/M3API/OrderManage/order/getCustomerInv', {
         customertype: '107',
         customercode: 'OSPE'
-      },
-      {}
-    )
-    let OSPENO = OSPE.data[0].customercode
-
-    let OLAZ = await axios.post(
-      `${process.env.M3API_URL}/online/api/M3API/OrderManage/order/getCustomerInv`,
-      {
+      }),
+      callM3('getCustomerInv OLAZ', '/online/api/M3API/OrderManage/order/getCustomerInv', {
         customertype: '107',
         customercode: 'OLAZ'
-      },
-      {}
-    )
-    let OLAZNO = OLAZ.data[0].customercode
+      })
+    ])
+    const countStockM3 = stockM3?.stockerp ?? null
+    const invM3 = inv?.customerordno ?? null
+    const conoM3 = cono?.lastno ?? null
+    const OSPENO = OSPE?.customercode ?? null
+    const OLAZNO = OLAZ?.customercode ?? null
 
     const invZort = await Order.findOne(
       {},
@@ -647,11 +662,7 @@ exports.getDashboardData = async (req, res) => {
     const invzort = parseInt(invZort?.invno, 10)
     const invm3c = parseInt(invZort?.invM3, 10)
 
-    if (invm3c > invzort) {
-      var lastInvThrust = invM3
-    } else {
-      var lastInvThrust = topInvno
-    }
+    const lastInvThrust = invm3c > invzort && invM3 ? invM3 : topInvno
 
     res.json([
       {
