@@ -1753,11 +1753,16 @@ const SAP_TEMPLATE_PATH = path.join(
   '../template/sap_sales_order_template.xlsx'
 )
 const SAP_HEADER_DEFAULT = {
+  processType: '610',
+  tranType: 'S',
   salesOrderType: 'Z203',
   salesOrganization: '2000',
   distributionChannel: '70',
   division: '00',
   soldToParty: '1000000041',
+  shipToParty: '1000000041',
+  shippingCondition: 'Z1',
+  currency: 'THB',
   plant: '2026',
   storageLocation: 'O001'
 }
@@ -1797,9 +1802,10 @@ exports.exportSapSalesOrder = async (req, res) => {
     const toSapDate = d => (d ? moment(d).format('YYYYMMDD') : '')
 
     let rowIndex = SAP_FIRST_DATA_ROW
-    let itemNo = 0
 
     orders.forEach((order, orderIdx) => {
+      // ลำดับรายการในเอกสาร Dummy เดียวกัน: 10, 20, 30, ...
+      let itemNo = 0
       const tempId = String(orderIdx + 1).padStart(10, '0')
       const docDate = toSapDate(
         order.printdatetimeString || order.printdate || order.orderdate
@@ -1819,7 +1825,7 @@ exports.exportSapSalesOrder = async (req, res) => {
         // ค่าขนส่ง 0 บาท ไม่ต้องส่ง
         .filter(it => !(it.sku === SAP_SHIPPING_SKU && itemPrice(it) === 0))
         .forEach(it => {
-          itemNo++
+          itemNo += 10
           const isShipping = it.sku === SAP_SHIPPING_SKU
           const qty = Number(it.number) || 0
           const price = itemPrice(it)
@@ -1828,32 +1834,38 @@ exports.exportSapSalesOrder = async (req, res) => {
           const unit = isShipping ? SAP_SHIPPING_ITEM.unit : str(it.unit)
 
           const values = {
+            // HEADER
             B: tempId,
-            C: SAP_HEADER_DEFAULT.salesOrderType,
-            D: SAP_HEADER_DEFAULT.salesOrganization,
-            E: SAP_HEADER_DEFAULT.distributionChannel,
-            F: SAP_HEADER_DEFAULT.division,
-            G: SAP_HEADER_DEFAULT.soldToParty,
-            H: '',
-            I: str(order.number),
-            J: docDate,
-            K: docDate,
-            L: onlineDiscount ? round2(onlineDiscount) : '',
-            M: String(itemNo),
-            N: isShipping ? SAP_SHIPPING_ITEM.product : str(it.sku),
-            O: '',
-            P: price === 0 ? 'CBXN' : '',
-            Q: qty,
-            R: unit,
-            S: String(price),
-            T: '1',
+            C: SAP_HEADER_DEFAULT.processType,
+            D: SAP_HEADER_DEFAULT.tranType,
+            E: SAP_HEADER_DEFAULT.salesOrderType,
+            F: SAP_HEADER_DEFAULT.salesOrganization,
+            G: SAP_HEADER_DEFAULT.distributionChannel,
+            H: SAP_HEADER_DEFAULT.division,
+            I: SAP_HEADER_DEFAULT.soldToParty,
+            J: SAP_HEADER_DEFAULT.shipToParty,
+            K: str(order.number) || '-', // Customer Reference: ไม่มีให้ใส่ "-"
+            L: docDate,
+            M: docDate,
+            N: SAP_HEADER_DEFAULT.shippingCondition,
+            O: onlineDiscount ? round2(onlineDiscount) : '',
+            P: onlineDiscount ? SAP_HEADER_DEFAULT.currency : '',
+            // ITEM
+            Q: itemNo,
+            R: isShipping ? SAP_SHIPPING_ITEM.product : str(it.sku),
+            S: price === 0 ? 'CBXN' : '',
+            T: qty,
             U: unit,
-            V: discountPerUnit ? String(discountPerUnit) : '',
-            W: discountPerUnit ? '1' : '',
-            X: discountPerUnit ? unit : '',
-            Y: SAP_HEADER_DEFAULT.plant,
-            Z: SAP_HEADER_DEFAULT.storageLocation,
-            AA: ''
+            V: String(price),
+            W: SAP_HEADER_DEFAULT.currency,
+            X: '1',
+            Y: unit,
+            Z: discountPerUnit ? String(discountPerUnit) : '',
+            AA: discountPerUnit ? '1' : '',
+            AB: discountPerUnit ? unit : '',
+            AC: SAP_HEADER_DEFAULT.plant,
+            AD: SAP_HEADER_DEFAULT.storageLocation,
+            AE: ''
           }
 
           const row = worksheet.getRow(rowIndex++)
